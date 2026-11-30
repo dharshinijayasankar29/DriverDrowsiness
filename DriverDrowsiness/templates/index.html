@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Driver Drowsiness Detection | Safety Dashboard</title>
+  <meta name="description" content="Real-time AI-powered driver drowsiness and yawn detection dashboard using MediaPipe and OpenCV." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+
+<!-- ──── BACKGROUND ──────────────────────────────────────────────────── -->
+<div class="bg-grid"></div>
+<div class="bg-glow glow-1"></div>
+<div class="bg-glow glow-2"></div>
+<div class="bg-glow glow-3"></div>
+
+<!-- ──── ALERT OVERLAY ──────────────────────────────────────────────── -->
+<div id="alertOverlay" class="alert-overlay hidden">
+  <div class="alert-pulse"></div>
+  <div class="alert-content">
+    <div class="alert-icon">⚠</div>
+    <div id="alertText">DROWSINESS DETECTED</div>
+    <div id="alertSub">Please pull over and rest</div>
+  </div>
+</div>
+
+<!-- ──── HEADER ──────────────────────────────────────────────────────── -->
+<header class="header">
+  <div class="header-brand">
+    <div class="brand-icon">
+      <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="18" cy="18" r="17" stroke="url(#brandGrad)" stroke-width="2"/>
+        <ellipse cx="12" cy="17" rx="4" ry="3" stroke="#00e5ff" stroke-width="1.5"/>
+        <ellipse cx="24" cy="17" rx="4" ry="3" stroke="#00e5ff" stroke-width="1.5"/>
+        <circle cx="12" cy="17" r="1.5" fill="#00e5ff"/>
+        <circle cx="24" cy="17" r="1.5" fill="#00e5ff"/>
+        <path d="M14 24 Q18 27 22 24" stroke="#ff6b35" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+        <defs>
+          <linearGradient id="brandGrad" x1="0" y1="0" x2="36" y2="36">
+            <stop offset="0%" stop-color="#00e5ff"/>
+            <stop offset="100%" stop-color="#7c3aed"/>
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+    <div>
+      <h1 class="brand-title">DriverGuard AI</h1>
+      <p class="brand-sub">Real-Time Drowsiness Detection</p>
+    </div>
+  </div>
+
+  <div class="header-status">
+    <div class="status-badge" id="systemStatus">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Initializing…</span>
+    </div>
+  </div>
+
+  <div class="header-time">
+    <div class="time-display" id="clockDisplay">00:00:00</div>
+    <div class="time-label">Session Time</div>
+  </div>
+</header>
+
+<!-- ──── MAIN LAYOUT ─────────────────────────────────────────────────── -->
+<main class="main-grid">
+
+  <!-- ── LEFT PANEL ── -->
+  <section class="panel left-panel">
+
+    <!-- Stat Cards -->
+    <div class="stat-row">
+      <div class="stat-card stat-safe" id="statFace">
+        <div class="stat-icon">👤</div>
+        <div class="stat-info">
+          <div class="stat-label">Face Status</div>
+          <div class="stat-value" id="faceStatus">Scanning…</div>
+        </div>
+      </div>
+      <div class="stat-card" id="statFPS">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-info">
+          <div class="stat-label">Frame Rate</div>
+          <div class="stat-value"><span id="fpsValue">--</span> <span class="stat-unit">fps</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- EAR Gauge -->
+    <div class="metric-card">
+      <div class="metric-header">
+        <div class="metric-title">
+          <span class="metric-dot dot-eye"></span>
+          Eye Aspect Ratio (EAR)
+        </div>
+        <div class="metric-badge" id="earBadge">OPEN</div>
+      </div>
+      <div class="gauge-container">
+        <div class="gauge-track">
+          <div class="gauge-fill ear-fill" id="earFill"></div>
+          <div class="gauge-threshold" id="earThreshLine"></div>
+        </div>
+        <div class="gauge-labels">
+          <span>0.00</span><span>Closed ← Threshold → Open</span><span>0.50</span>
+        </div>
+      </div>
+      <div class="metric-value-row">
+        <span class="mono" id="earValue">0.000</span>
+        <span class="metric-counter">Closed frames: <span id="drowsyCounter">0</span></span>
+      </div>
+    </div>
+
+    <!-- MAR Gauge -->
+    <div class="metric-card">
+      <div class="metric-header">
+        <div class="metric-title">
+          <span class="metric-dot dot-mouth"></span>
+          Mouth Aspect Ratio (MAR)
+        </div>
+        <div class="metric-badge" id="marBadge">NORMAL</div>
+      </div>
+      <div class="gauge-container">
+        <div class="gauge-track">
+          <div class="gauge-fill mar-fill" id="marFill"></div>
+          <div class="gauge-threshold" id="marThreshLine"></div>
+        </div>
+        <div class="gauge-labels">
+          <span>0.00</span><span>Normal ← Threshold → Yawning</span><span>1.00</span>
+        </div>
+      </div>
+      <div class="metric-value-row">
+        <span class="mono" id="marValue">0.000</span>
+        <span class="metric-counter">Yawn frames: <span id="yawnCounter">0</span></span>
+      </div>
+    </div>
+
+    <!-- Mini Chart -->
+    <div class="chart-card">
+      <div class="chart-title">EAR History (last 60s)</div>
+      <canvas id="earChart" width="300" height="100"></canvas>
+    </div>
+
+  </section>
+
+  <!-- ── CENTER: VIDEO FEED ── -->
+  <section class="video-section">
+    <div class="video-wrapper" id="videoWrapper">
+      <img id="videoFeed" src="/video_feed" alt="Live Camera Feed" />
+      <div class="video-corner tl"></div>
+      <div class="video-corner tr"></div>
+      <div class="video-corner bl"></div>
+      <div class="video-corner br"></div>
+      <div class="scan-line"></div>
+      <div class="video-label">LIVE FEED · CAM 0</div>
+    </div>
+
+    <!-- Alert Status Bar -->
+    <div class="status-bar" id="statusBar">
+      <div class="status-bar-icon" id="statusBarIcon">✓</div>
+      <div class="status-bar-text" id="statusBarText">Driver Alert — All Systems Normal</div>
+    </div>
+  </section>
+
+  <!-- ── RIGHT PANEL ── -->
+  <section class="panel right-panel">
+
+    <!-- Alert Counters -->
+    <div class="stat-row">
+      <div class="stat-card stat-danger" id="drowsyCard">
+        <div class="stat-icon">😴</div>
+        <div class="stat-info">
+          <div class="stat-label">Drowsy Alerts</div>
+          <div class="stat-value" id="drowsyAlerts">0</div>
+        </div>
+      </div>
+      <div class="stat-card stat-warning" id="yawnCard">
+        <div class="stat-icon">🥱</div>
+        <div class="stat-info">
+          <div class="stat-label">Yawn Alerts</div>
+          <div class="stat-value" id="yawnAlerts">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Safety Score -->
+    <div class="score-card">
+      <div class="score-title">Safety Score</div>
+      <div class="score-ring-container">
+        <svg class="score-ring" viewBox="0 0 120 120">
+          <circle class="score-bg" cx="60" cy="60" r="50"/>
+          <circle class="score-arc" cx="60" cy="60" r="50" id="scoreArc"/>
+        </svg>
+        <div class="score-center">
+          <div class="score-number" id="scoreNumber">100</div>
+          <div class="score-pct">/ 100</div>
+        </div>
+      </div>
+      <div class="score-status" id="scoreStatus">EXCELLENT</div>
+    </div>
+
+    <!-- MAR Mini Chart -->
+    <div class="chart-card">
+      <div class="chart-title">MAR History (last 60s)</div>
+      <canvas id="marChart" width="300" height="100"></canvas>
+    </div>
+
+    <!-- Alert Log -->
+    <div class="log-card">
+      <div class="log-title">
+        <span>Alert Log</span>
+        <button class="clear-btn" onclick="clearLog()">Clear</button>
+      </div>
+      <div class="log-list" id="alertLog">
+        <div class="log-empty">No alerts yet — stay safe! 🚗</div>
+      </div>
+    </div>
+
+  </section>
+
+</main>
+
+<!-- ──── FOOTER ──────────────────────────────────────────────────────── -->
+<footer class="footer">
+  <span>DriverGuard AI · Powered by MediaPipe &amp; OpenCV</span>
+  <span>EAR Threshold: <span class="mono" id="earThreshDisplay">0.22</span> &nbsp;|&nbsp; MAR Threshold: <span class="mono" id="marThreshDisplay">0.60</span></span>
+  <span>Tech: Python · Flask · MediaPipe · OpenCV</span>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
